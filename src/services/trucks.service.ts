@@ -27,14 +27,35 @@ const truckInclude = {
   },
 };
 
+// Km da última pilotagem finalizada de cada caminhão — o formulário de iniciar pilotagem
+// mostra essa km para o motorista corrigir quando digitar uma km menor que ela.
+async function withLastKm<T extends { id: string }>(trucks: T[]) {
+  const last = await Promise.all(
+    trucks.map((truck) =>
+      prisma.truckTrip.findFirst({
+        where: { truckId: truck.id, status: "COMPLETED", endKm: { not: null } },
+        orderBy: { endedAt: "desc" },
+        select: { endKm: true },
+      })
+    )
+  );
+  return trucks.map((truck, i) => ({ ...truck, lastKm: last[i]?.endKm ?? null }));
+}
+
+// Anota no histórico da pilotagem que uma km foi corrigida (quem, quando, de quanto para quanto).
+function kmCorrectionNote(previousNotes: string | null, label: string, from: number, to: number, author: string | null) {
+  const line = `${label} corrigida de ${from.toLocaleString("pt-BR")} para ${to.toLocaleString("pt-BR")} km${author ? ` por ${author}` : ""} em ${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`;
+  return previousNotes ? `${previousNotes}\n${line}` : line;
+}
+
 export async function listTrucks() {
-  return prisma.truck.findMany({ where: { active: true }, include: truckInclude, orderBy: { plate: "asc" } });
+  return withLastKm(await prisma.truck.findMany({ where: { active: true }, include: truckInclude, orderBy: { plate: "asc" } }));
 }
 
 // Caminhões em que o funcionário é o motorista designado — usado para liberar a
 // aba "Caminhões" e a pilotagem para quem não é admin.
 export async function listTrucksAssignedTo(userId: string) {
-  return prisma.truck.findMany({ where: { active: true, assignedEmployeeId: userId }, include: truckInclude, orderBy: { plate: "asc" } });
+  return withLastKm(await prisma.truck.findMany({ where: { active: true, assignedEmployeeId: userId }, include: truckInclude, orderBy: { plate: "asc" } }));
 }
 
 export async function getTruckDetail(id: string) {
@@ -78,6 +99,9 @@ export interface StartTripInput {
   // Vincula a pilotagem a uma retirada/entrega que o motorista tinha agendada pra
   // hoje — ao finalizar a pilotagem, esse agendamento é marcado DONE automaticamente.
   appointmentId?: string;
+  // Correção da km de devolução da última pilotagem (o motorista digitou errado antes):
+  // enviada quando a km atual é menor que ela.
+  previousKm?: number;
 }
 
 export async function startTrip(truckId: string, userId: string, role: string, input: StartTripInput) {
@@ -95,8 +119,17 @@ export async function startTrip(truckId: string, userId: string, role: string, i
     where: { truckId, status: "COMPLETED" },
     orderBy: { endedAt: "desc" },
   });
-  const kmRegressionFrom =
-    lastCompleted?.endKm != null && input.startKm < lastCompleted.endKm ? lastCompleted.endKm : null;
+  const { previousKm, ...tripInput } = input;
+  let lastEndKm = lastCompleted?.endKm ?? null;
+  if (lastCompleted && lastEndKm != null && previousKm != null && previousKm !== lastEndKm) {
+    const author = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    await prisma.truckTrip.update({
+      where: { id: lastCompleted.id },
+      data: { endKm: previousKm, notes: kmCorrectionNote(lastCompleted.notes, "Km de devolução", lastEndKm, previousKm, author?.name ?? null) },
+    });
+    lastEndKm = previousKm;
+  }
+  const kmRegressionFrom = lastEndKm != null && input.startKm < lastEndKm ? lastEndKm : null;
 
   if (input.appointmentId) {
     const appointment = await prisma.appointment.findUnique({ where: { id: input.appointmentId } });
@@ -106,7 +139,7 @@ export async function startTrip(truckId: string, userId: string, role: string, i
   }
 
   const trip = await prisma.truckTrip.create({
-    data: { truckId, driverId: userId, ...input, kmRegressionFrom },
+    data: { truckId, driverId: userId, ...tripInput, kmRegressionFrom },
     include: { truck: true, driver: { select: { id: true, name: true } }, appointment: true },
   });
   const warning =
@@ -122,6 +155,9 @@ export interface FinishTripInput {
   endCondition?: string;
   endPhotoUrl: string;
   notes?: string;
+  // Correção da km de início desta pilotagem (digitada errado): enviada quando a km de
+  // devolução é menor que ela.
+  startKm?: number;
 }
 
 export async function finishTrip(truckId: string, tripId: string, userId: string, role: string, input: FinishTripInput) {
@@ -129,11 +165,21 @@ export async function finishTrip(truckId: string, tripId: string, userId: string
   if (!trip || trip.truckId !== truckId) throw new TruckError("Pilotagem não encontrada para este caminhão.", 404);
   if (trip.status !== "IN_PROGRESS") throw new TruckError("Esta pilotagem já foi finalizada.", 409);
   if (!canOperate(trip.truck, userId, role)) throw new TruckError("Você não está designado para este caminhão.", 403);
-  if (input.endKm < trip.startKm) throw new TruckError("A km de devolução não pode ser menor que a km de início.", 400);
+  const { startKm: correctedStartKm, ...finishInput } = input;
+  let startKm = trip.startKm;
+  let notes = finishInput.notes ?? trip.notes;
+  if (correctedStartKm != null && correctedStartKm !== trip.startKm) {
+    const author = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    notes = kmCorrectionNote(notes, "Km de início", trip.startKm, correctedStartKm, author?.name ?? null);
+    startKm = correctedStartKm;
+  }
+  if (input.endKm < startKm) {
+    throw new TruckError(`A km de devolução (${input.endKm}) é menor que a km de início (${startKm}) — corrija a km de início.`, 400);
+  }
 
   const updated = await prisma.truckTrip.update({
     where: { id: tripId },
-    data: { status: "COMPLETED", endedAt: new Date(), ...input },
+    data: { status: "COMPLETED", endedAt: new Date(), ...finishInput, startKm, notes },
     include: { truck: true, driver: { select: { id: true, name: true } }, appointment: true },
   });
 
