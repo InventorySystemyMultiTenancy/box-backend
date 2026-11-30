@@ -78,7 +78,7 @@ const createSchema = z.object({
   vehicle: z.object({
     brand: z.string().min(1),
     model: z.string().min(1),
-    year: z.number().int().min(1950).max(2100),
+    year: z.number().int().min(1950).max(2100).nullable().optional(),
     engine: z.string().optional(),
     plate: z.string().optional(),
     mileage: z.number().int().min(0).default(0),

@@ -45,7 +45,7 @@ documentTemplatesRouter.get(
     try {
       const document = await renderDocument(req.params.key, {
         orderCode: order.code,
-        vehicle: `${order.vehicle.brand} ${order.vehicle.model} ${order.vehicle.year}`,
+        vehicle: [order.vehicle.brand, order.vehicle.model, order.vehicle.year].filter(Boolean).join(" "),
         plate: order.vehicle.plate ?? "não informada",
         client: order.vehicle.owner.name,
         date: new Date().toLocaleDateString("pt-BR"),

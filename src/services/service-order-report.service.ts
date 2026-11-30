@@ -158,7 +158,7 @@ export function renderServiceOrderReportPdf(order: ReportOrder): Promise<Buffer>
   });
 
   const width = doc.page.width - MARGIN * 2;
-  const vehicle = `${order.vehicle.brand} ${order.vehicle.model} ${order.vehicle.year}`;
+  const vehicle = [order.vehicle.brand, order.vehicle.model, order.vehicle.year].filter(Boolean).join(" ");
 
   if (fs.existsSync(LOGO_PATH)) {
     doc.image(LOGO_PATH, MARGIN, MARGIN, { height: 36 });

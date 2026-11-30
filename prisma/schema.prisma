@@ -570,7 +570,7 @@ model Vehicle {
   owner     User     @relation(fields: [ownerId], references: [id])
   brand     String
   model     String
-  year      Int
+  year      Int?     // opcional: nem sempre se sabe o ano do veículo
   engine    String?
   plate     String?
   mileage   Int      @default(0)

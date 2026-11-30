@@ -97,7 +97,7 @@ async function vehicleLabel(orderId: string) {
     where: { id: orderId },
     select: { vehicle: { select: { brand: true, model: true, year: true } } },
   });
-  return order ? `${order.vehicle.brand} ${order.vehicle.model} ${order.vehicle.year}` : undefined;
+  return order ? [order.vehicle.brand, order.vehicle.model, order.vehicle.year].filter(Boolean).join(" ") : undefined;
 }
 
 function spotsJson(spots: DiagnosisSpot[]) {
