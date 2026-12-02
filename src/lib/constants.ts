@@ -30,7 +30,8 @@ export const ACTIVE_SERVICE_ORDER_STATUSES = [
   "DIAGNOSIS_DONE",
   "IN_PROGRESS",
   "TESTING",
-  "FINISHED",
+  // "Finalizado" deixou de ser uma etapa separada: o botão "Finalizado" leva direto para
+  // "Pronto para retirada" (ver PATCH /:id/status).
   "READY_FOR_PICKUP",
 ] as const;
 

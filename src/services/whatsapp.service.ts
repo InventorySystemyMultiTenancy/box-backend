@@ -339,7 +339,7 @@ function vehicleLabel(order: ReadyOrderInfo) {
 export function teamMessage(order: ReadyOrderInfo, recipientName: string | null, link: string) {
   const greeting = recipientName ? `Olá, ${firstName(recipientName)}! 🔧` : "Olá! 🔧";
   const project = order.ssNumber ? `${order.code} · SS ${order.ssNumber}` : order.code;
-  return `${greeting}\n\nO serviço do veículo *${vehicleLabel(order)}* está pronto.\nProjeto: ${project}\n\nVeja o projeto completo: ${link}\n\n${FOOTER}`;
+  return `${greeting}\n\nO serviço do veículo *${vehicleLabel(order)}* foi finalizado e está pronto para retirada.\nProjeto: ${project}\n\nVeja o projeto completo: ${link}\n\n${FOOTER}`;
 }
 
 export function clientMessage(order: ReadyOrderInfo, clientName: string | null, link: string) {

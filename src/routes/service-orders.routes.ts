@@ -604,11 +604,13 @@ serviceOrdersRouter.patch(
     const parsed = statusSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Status inválido.", details: parsed.error.flatten() });
 
-    const { status, progress } = parsed.data;
+    // "Finalizado" (ou soltar o card em "Pronto para retirada") finaliza o projeto numa
+    // etapa só: vai direto para pronto para retirada, cobra (pendente), gera o PDF e avisa
+    // no WhatsApp. Depois só falta "Confirmar retirada" e "Dar baixa".
+    const finishing = parsed.data.status === "FINISHED" || parsed.data.status === "READY_FOR_PICKUP";
+    const status = finishing ? "READY_FOR_PICKUP" : parsed.data.status;
+    const progress = finishing ? undefined : parsed.data.progress;
     const note = parsed.data.note || undefined;
-    if (status === "READY_FOR_PICKUP") {
-      return res.status(400).json({ error: "Use /api/service-orders/:id/finalize para finalizar e entregar o veículo." });
-    }
     if (RETIRED_SERVICE_ORDER_STATUSES.has(status)) {
       return res.status(400).json({ error: "Esta etapa não é mais usada no fluxo." });
     }
@@ -622,12 +624,15 @@ serviceOrdersRouter.patch(
     const { order, event } = await prisma.$transaction(async (tx) => {
       const order = await tx.serviceOrder.update({
         where: { id: req.params.id },
-        data: { status, progress: progress ?? STATUS_PROGRESS[status] },
+        data: {
+          status,
+          progress: progress ?? STATUS_PROGRESS[status],
+          ...(finishing && statusChanged ? { completedAt: new Date() } : {}),
+        },
       });
 
-      // Chegou em "Finalizado": o valor do projeto já entra em contas a receber (pendente),
-      // sem esperar "pronto para retirada". Na entrega a cobrança é ajustada (ver /finalize).
-      if (statusChanged && status === "FINISHED") await billFinishedOrder(tx, order.id);
+      // Finalizou: o valor do projeto entra em contas a receber (pendente).
+      if (statusChanged && finishing) await billFinishedOrder(tx, order.id);
 
       let event = null;
       if (statusChanged || photoUrl || note) {
@@ -635,7 +640,9 @@ serviceOrdersRouter.patch(
           data: {
             serviceOrderId: order.id,
             title: statusChanged
-              ? `Etapa avançada: ${STATUS_LABELS[status]}`
+              ? finishing
+                ? `Projeto finalizado — ${STATUS_LABELS[status]}`
+                : `Etapa avançada: ${STATUS_LABELS[status]}`
               : photoUrl
                 ? `Foto adicionada — ${STATUS_LABELS[status]}`
                 : `Observação — ${STATUS_LABELS[status]}`,
@@ -667,10 +674,18 @@ serviceOrdersRouter.patch(
       before: { status: before.status },
       after: { status: order.status },
     });
-    // Chegou em "Finalizado": sai do andamento, então os alertas do projeto saem também.
-    if (order.status === "FINISHED") await clearServiceOrderAlerts(prisma, order.id);
-    // Aviso de veículo pronto no WhatsApp (equipe + cliente) — em segundo plano.
-    if (order.status === "FINISHED" && statusChanged) void notifyOrderReady(order.id, req.user!.id);
+    if (finishing && statusChanged) {
+      // Saiu do andamento: os alertas do projeto saem também.
+      await clearServiceOrderAlerts(prisma, order.id);
+      // PDF de finalização (o "Enviar PDF no WhatsApp" do projeto usa ele). Falhar não desfaz nada.
+      try {
+        await saveServiceOrderReportPdf(order.id);
+      } catch (err) {
+        console.error("Falha ao gerar o PDF de finalização", err);
+      }
+      // Aviso de projeto finalizado e pronto para retirada (Tania + cliente) — em segundo plano.
+      void notifyOrderReady(order.id, req.user!.id);
+    }
 
     emitToOrder(order.id, "status:update", { orderId: order.id, status: order.status, progress: order.progress });
     if (event) emitToOrder(order.id, "timeline:new", { event });
