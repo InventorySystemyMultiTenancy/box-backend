@@ -518,6 +518,30 @@ export async function cancelAccountPayable(id: string) {
   return cancelled;
 }
 
+/**
+ * Exclui de vez uma conta a pagar — inclusive já paga (some do caixa e dos totais). Solta a
+ * comissão ligada a ela e, se a nota fiscal da conta ficar sem nenhuma outra conta (e sem
+ * recebimento), cancela a nota, liberando o número para ser lançado de novo.
+ */
+export async function deleteAccountPayable(id: string) {
+  const payable = await prisma.accountPayable.findUnique({ where: { id }, select: { id: true, invoiceId: true } });
+  if (!payable) throw new PayableError("Conta a pagar não encontrada.", 404);
+  await prisma.$transaction(async (tx) => {
+    await tx.commission.updateMany({ where: { accountPayableId: id }, data: { accountPayableId: null } });
+    await tx.notification.deleteMany({ where: { entity: "AccountPayable", entityId: id } });
+    await tx.accountPayable.delete({ where: { id } });
+    if (payable.invoiceId) {
+      const invoice = await tx.invoice.findUnique({
+        where: { id: payable.invoiceId },
+        select: { accountReceivableId: true, _count: { select: { payables: true } } },
+      });
+      if (invoice && !invoice.accountReceivableId && invoice._count.payables === 0) {
+        await tx.invoice.update({ where: { id: payable.invoiceId }, data: { status: "CANCELLED" } });
+      }
+    }
+  });
+}
+
 // Conta cancelada ou paga não é mais alerta — tira da aba Alertas na hora (a rotina de
 // alertas também retiraria, mas só na próxima atualização).
 function resolvePayableAlerts(payableId: string) {

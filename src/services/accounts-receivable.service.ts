@@ -331,6 +331,21 @@ export async function cancelAccountReceivable(id: string) {
   return prisma.accountReceivable.update({ where: { id }, data: { status: "CANCELLED" } });
 }
 
+/**
+ * Exclui de vez uma conta a receber — inclusive já recebida (some do caixa e dos totais).
+ * Notas fiscais e venda de balcão ligadas a ela continuam existindo, só perdem o vínculo.
+ */
+export async function deleteAccountReceivable(id: string) {
+  const receivable = await prisma.accountReceivable.findUnique({ where: { id }, select: { id: true } });
+  if (!receivable) throw new ReceivableError("Conta a receber não encontrada.", 404);
+  await prisma.$transaction(async (tx) => {
+    await tx.invoice.updateMany({ where: { accountReceivableId: id }, data: { accountReceivableId: null } });
+    await tx.counterSale.updateMany({ where: { accountReceivableId: id }, data: { accountReceivableId: null } });
+    await tx.notification.deleteMany({ where: { entity: "AccountReceivable", entityId: id } });
+    await tx.accountReceivable.delete({ where: { id } });
+  });
+}
+
 // Gera a cobrança de uma OS manualmente (ex.: OS antiga, ou cobrança cancelada e refeita) —
 // mesma regra da entrega (PATCH /service-orders/:id/finalize, que já gera sozinha): recusa
 // se a OS já tem cobrança, pra receita nunca contar duas vezes.

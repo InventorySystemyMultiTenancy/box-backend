@@ -9,6 +9,7 @@ import {
   payManyAccountsPayable,
   updateAccountPayable,
   cancelAccountPayable,
+  deleteAccountPayable,
   summarizeAccountsPayable,
   payableDueWarnings,
   PayableError,
@@ -231,6 +232,17 @@ accountsPayableRouter.post("/:id/cancel", requireAuth, requirePermission("financ
   try {
     const payable = await cancelAccountPayable(req.params.id);
     res.json({ payable });
+  } catch (err) {
+    if (err instanceof PayableError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
+// Exclusão definitiva — vale também para conta já paga/recebida.
+accountsPayableRouter.delete("/:id", requireAuth, requirePermission("finance", "manage"), async (req: AuthedRequest<{ id: string }>, res) => {
+  try {
+    await deleteAccountPayable(req.params.id);
+    res.status(204).end();
   } catch (err) {
     if (err instanceof PayableError) return res.status(err.status).json({ error: err.message });
     throw err;

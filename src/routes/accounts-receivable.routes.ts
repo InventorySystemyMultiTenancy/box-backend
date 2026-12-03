@@ -9,6 +9,7 @@ import {
   receiveManyAccountsReceivable,
   updateAccountReceivable,
   cancelAccountReceivable,
+  deleteAccountReceivable,
   setAccountReceivableDueDate,
   createReceivableFromServiceOrder,
   summarizeAccountsReceivable,
@@ -159,6 +160,17 @@ accountsReceivableRouter.post("/:id/cancel", requireAuth, requirePermission("fin
   try {
     const receivable = await cancelAccountReceivable(req.params.id);
     res.json({ receivable });
+  } catch (err) {
+    if (err instanceof ReceivableError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
+// Exclusão definitiva — vale também para conta já paga/recebida.
+accountsReceivableRouter.delete("/:id", requireAuth, requirePermission("finance", "manage"), async (req: AuthedRequest<{ id: string }>, res) => {
+  try {
+    await deleteAccountReceivable(req.params.id);
+    res.status(204).end();
   } catch (err) {
     if (err instanceof ReceivableError) return res.status(err.status).json({ error: err.message });
     throw err;
