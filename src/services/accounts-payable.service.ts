@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { prisma, AppTx, toNumber } from "@/lib/prisma";
+import { duplicateInvoiceMessage, findInvoiceByNumber } from "@/lib/invoice-number";
 import { pageAcrossSegments, parsePageParams, paginated } from "@/lib/pagination";
 import { parseSettlementDate, roundMoney, SettlementDateError, splitInstallments, summarizeSettlementGroups } from "@/services/finance-rules";
 import { normalizeClassification, rememberExpenseClassification } from "@/services/expense-classifications.service";
@@ -109,20 +110,12 @@ interface PayableInvoiceData extends PayableInvoiceDetails {
 }
 
 /**
- * Nota fiscal de uma conta a pagar: se já existe nota ativa com o mesmo número e o mesmo
- * fornecedor, usa ela (não duplica a nota); senão registra uma nova, já emitida (MANUAL —
- * documento que já existe, não emitido pelo sistema).
+ * Nota fiscal de uma conta a pagar: registra a nota (MANUAL — documento que já existe, não
+ * emitido pelo sistema). Número já cadastrado (qualquer emitente) bloqueia o lançamento.
  */
-async function findOrCreatePayableInvoice(db: Pick<AppTx, "invoice">, data: PayableInvoiceData) {
-  const existing = await db.invoice.findFirst({
-    where: {
-      number: { equals: data.number, mode: "insensitive" },
-      issuerName: { equals: data.issuerName, mode: "insensitive" },
-      status: { not: "CANCELLED" },
-    },
-    select: { id: true },
-  });
-  if (existing) return existing.id;
+async function findOrCreatePayableInvoice(db: Pick<AppTx, "invoice" | "$queryRaw">, data: PayableInvoiceData) {
+  const existing = await findInvoiceByNumber(db, data.number);
+  if (existing) throw new PayableError(duplicateInvoiceMessage(existing), 409);
 
   const invoice = await db.invoice.create({
     data: {

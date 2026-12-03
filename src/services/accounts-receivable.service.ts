@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { prisma, toNumber } from "@/lib/prisma";
+import { duplicateInvoiceMessage, findInvoiceByNumber } from "@/lib/invoice-number";
 import { pageAcrossSegments, parsePageParams, paginated } from "@/lib/pagination";
 import { dueDateFromInput, parseSettlementDate, SettlementDateError, splitInstallments, summarizeSettlementGroups } from "@/services/finance-rules";
 import { endOfPeriod } from "@/services/cash-flow.service";
@@ -241,19 +242,10 @@ export async function receiveAccountReceivable(id: string, input: ReceiveInput) 
   const newNumber = input.newInvoice?.number.trim();
   if (input.newInvoice && !newNumber) throw new ReceivableError("Informe o número da nota fiscal.", 400);
   if (newNumber) {
-    // Nota da própria oficina (sem emitente e sem contas a pagar) com o mesmo número — não
-    // compara com nota de fornecedor, que pode repetir a numeração.
-    const duplicate = await prisma.invoice.findFirst({
-      where: {
-        status: { not: "CANCELLED" },
-        number: { equals: newNumber, mode: "insensitive" },
-        OR: [{ issuerName: null }, { issuerName: "" }],
-        payables: { none: {} },
-      },
-      select: { number: true },
-    });
+    // Número de nota não se repete no sistema (qualquer emitente).
+    const duplicate = await findInvoiceByNumber(prisma, newNumber);
     if (duplicate) {
-      throw new ReceivableError(`A nota fiscal ${duplicate.number} já foi cadastrada — use "Associar nota existente".`, 409);
+      throw new ReceivableError(`${duplicateInvoiceMessage(duplicate)} Use "Associar nota existente" se for a mesma nota.`, 409);
     }
   }
 

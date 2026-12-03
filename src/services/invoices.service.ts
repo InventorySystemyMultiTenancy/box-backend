@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { duplicateInvoiceMessage, findInvoiceByNumber } from "@/lib/invoice-number";
 import { parsePageParams, paginated } from "@/lib/pagination";
 import { NFeProvider } from "@/services/fiscal/nfe-provider";
 import { MockNFeProvider } from "@/services/fiscal/mock-provider";
@@ -179,7 +180,10 @@ export async function createInvoiceDraft(input: InvoiceInput) {
     }
   }
 
-  // Não deixa cadastrar a mesma nota duas vezes.
+  // Não deixa cadastrar a mesma nota duas vezes: mesmo número já bloqueia, de qualquer
+  // emitente; sem número, cai na comparação por emitente + valor + data.
+  const sameNumber = await findInvoiceByNumber(prisma, input.number);
+  if (sameNumber) throw new InvoiceError(duplicateInvoiceMessage(sameNumber), 409);
   const duplicate = await findDuplicateInvoice(input);
   if (duplicate) {
     const what = [duplicate.number ? `NF ${duplicate.number}` : null, duplicate.issuerName].filter(Boolean).join(" — ");
