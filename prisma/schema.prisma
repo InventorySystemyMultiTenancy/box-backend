@@ -593,6 +593,9 @@ model ServiceOrder {
   code                String    @unique // ex: OS-2026-04471
   // SS (solicitação de serviço) — número/letras informado na abertura do projeto, opcional.
   ssNumber            String?
+  // Projeto de guincho: aberto pelo form simplificado (só marca e modelo), aparece na aba
+  // "Guinchos" e em laranja nos projetos. Segue o mesmo fluxo dos outros projetos.
+  isTow               Boolean   @default(false)
   storeId             String?
   store               Store?    @relation(fields: [storeId], references: [id])
   vehicleId           String

@@ -328,6 +328,7 @@ function firstName(name?: string | null) {
 export interface ReadyOrderInfo {
   code: string;
   ssNumber?: string | null;
+  isTow?: boolean;
   vehicle: { brand: string; model: string; plate?: string | null };
 }
 
@@ -338,7 +339,7 @@ function vehicleLabel(order: ReadyOrderInfo) {
 
 export function teamMessage(order: ReadyOrderInfo, recipientName: string | null, link: string) {
   const greeting = recipientName ? `Olá, ${firstName(recipientName)}! 🔧` : "Olá! 🔧";
-  const project = order.ssNumber ? `${order.code} · SS ${order.ssNumber}` : order.code;
+  const project = `${order.ssNumber ? `${order.code} · SS ${order.ssNumber}` : order.code}${order.isTow ? " · Guincho" : ""}`;
   return `${greeting}\n\nO serviço do veículo *${vehicleLabel(order)}* foi finalizado e está pronto para retirada.\nProjeto: ${project}\n\nVeja o projeto completo: ${link}\n\n${FOOTER}`;
 }
 

@@ -160,6 +160,8 @@ const createOrderSchema = z.object({
   storeId: z.string().optional(),
   priority: z.enum(SERVICE_ORDER_PRIORITIES).optional(),
   ssNumber: z.string().trim().max(50).optional(),
+  // Projeto de guincho (form simplificado) — vai também para a aba "Guinchos".
+  isTow: z.boolean().optional(),
   // Funcionários associados já na criação (só o admin escolhe; quem cria entra sozinho).
   assigneeIds: z.array(z.string()).optional(),
   // Seguro: seguradora existente (insuranceCompanyId) ou nova (newInsuranceCompanyName) + franquia.
@@ -256,11 +258,12 @@ serviceOrdersRouter.post("/", requireAuth, requireRole("MECHANIC", "ADMIN"), asy
       storeId: parsed.data.storeId,
       priority: parsed.data.priority,
       ssNumber: parsed.data.ssNumber || undefined,
+      isTow: parsed.data.isTow ?? false,
       ...(insurance ?? {}),
       status: "RECEIVED",
       progress: STATUS_PROGRESS.RECEIVED,
       timelineEvents: {
-        create: { title: "Veículo entrou na oficina", done: true },
+        create: { title: parsed.data.isTow ? "Veículo entrou na oficina (guincho)" : "Veículo entrou na oficina", done: true },
       },
     },
     include: orderInclude,
