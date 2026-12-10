@@ -116,7 +116,10 @@ async function replacePartUsages(approval: { id: string }, usages: z.infer<typeo
   let partsValue = 0;
   for (const usage of usages) {
     const inventoryPart = await tx.inventoryPart.findUnique({ where: { id: usage.inventoryPartId } });
-    if (!inventoryPart || !inventoryPart.active) throw new HttpError(404, "Peça não encontrada ou inativa no cadastro.");
+    // Peça excluída do cadastro (inativa) só continua se já estava neste problema.
+    if (!inventoryPart || (!inventoryPart.active && !previousCost.has(inventoryPart.id))) {
+      throw new HttpError(404, "Peça não encontrada ou inativa no cadastro.");
+    }
     const unitCost = usage.unitCost ?? previousCost.get(inventoryPart.id) ?? Number(inventoryPart.unitCost);
     partsValue += unitCost * usage.quantity;
     await tx.problemPartUsage.create({
