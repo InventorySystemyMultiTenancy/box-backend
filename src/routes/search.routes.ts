@@ -75,7 +75,16 @@ searchRouter.get("/", requireAuth, requireRole("MECHANIC", "ADMIN"), async (req:
           { owner: { name: contains } },
         ],
       },
-      include: { owner: { select: { id: true, name: true } } },
+      include: {
+        owner: { select: { id: true, name: true } },
+        // Projetos do veículo (com data) — aparecem na lista da busca.
+        serviceOrders: {
+          where: visibleOrders,
+          select: { id: true, code: true, receivedAt: true, completedAt: true },
+          orderBy: { receivedAt: "desc" },
+          take: 5,
+        },
+      },
       take: 10,
       orderBy: { createdAt: "desc" },
     }),

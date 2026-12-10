@@ -69,6 +69,9 @@ const problemSchema = z.object({
 const usageSchema = z.array(z.object({
   inventoryPartId: z.string(),
   quantity: z.number().int().min(1),
+  // Preço unitário só deste problema (editado no formulário) — sem ele, vale o preço que a
+  // peça já tinha no problema ou o do cadastro. O cadastro da peça não muda.
+  unitCost: z.number().min(0).optional(),
 }));
 
 // Lista de peças chega como JSON dentro do multipart/form-data.
@@ -87,8 +90,9 @@ function parseUsages(raw: string | undefined): z.infer<typeof usageSchema> {
 
 /**
  * Troca as peças de um problema pela lista nova e devolve o valor total delas (preço ×
- * quantidade). Peça que já estava no problema mantém o valor unitário que tinha — que pode
- * ter sido editado à mão ("Peças do serviço") —; peça nova entra com o preço do cadastro.
+ * quantidade). Preço digitado no formulário (unitCost) tem prioridade; sem ele, peça que já
+ * estava no problema mantém o valor unitário que tinha — que pode ter sido editado à mão
+ * ("Peças do serviço") —; peça nova entra com o preço do cadastro.
  * Peça é só catálogo com preço — não há estoque a movimentar.
  */
 /** Veículo da ordem em texto ("Toyota Corolla 2022") — contexto para a IA do diagnóstico. */
@@ -113,7 +117,7 @@ async function replacePartUsages(approval: { id: string }, usages: z.infer<typeo
   for (const usage of usages) {
     const inventoryPart = await tx.inventoryPart.findUnique({ where: { id: usage.inventoryPartId } });
     if (!inventoryPart || !inventoryPart.active) throw new HttpError(404, "Peça não encontrada ou inativa no cadastro.");
-    const unitCost = previousCost.get(inventoryPart.id) ?? Number(inventoryPart.unitCost);
+    const unitCost = usage.unitCost ?? previousCost.get(inventoryPart.id) ?? Number(inventoryPart.unitCost);
     partsValue += unitCost * usage.quantity;
     await tx.problemPartUsage.create({
       data: {
@@ -576,7 +580,8 @@ partsRouter.post(
             approvalId: existing.id,
             inventoryPartId: inventoryPart.id,
             quantity: usage.quantity,
-            unitCostSnapshot: inventoryPart.unitCost,
+            // Só o admin define preço; mecânico só sugere a peça (preço do cadastro).
+            unitCostSnapshot: (req.user!.role === "ADMIN" ? usage.unitCost : undefined) ?? inventoryPart.unitCost,
           },
         });
       }
