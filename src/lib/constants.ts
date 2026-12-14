@@ -222,7 +222,7 @@ export const STALE_STATUS_ALERT_DAYS = 3;
 export const TRUCK_KM_REGRESSION_ALERT_DAYS = 30;
 
 // Checklist de entrada do veículo (avarias que já existiam ao chegar), por projeto.
-export const MAX_DAMAGE_PHOTOS = 20;
+export const MAX_DAMAGE_PHOTOS = 40;
 export const MAX_DAMAGE_VIDEOS = 5;
 // Nº de dias de complemento pendente a partir do qual entra no alerta.
 export const SUPPLEMENT_PENDING_ALERT_DAYS = 2;
