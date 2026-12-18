@@ -93,13 +93,23 @@ export function orderBillingTotal(approvals: BillableApproval[], estimatedMin: n
   return orderBilling(approvals, estimatedMin, extraValue, 0).total;
 }
 
+/** Projeto já finalizado ("Finalizado" leva direto a pronto para retirada). */
+export function isFinishedOrderStatus(status: string | null | undefined) {
+  return status === "READY_FOR_PICKUP" || status === "FINISHED";
+}
+
 /**
  * Cobrança da OS: bruto (serviços + extra da entrega) menos a franquia do seguro — o que o
  * cliente paga. A franquia nunca deixa o valor negativo.
+ *
+ * `finished`: projeto já finalizado — conta todo problema não reprovado, mesmo sem cada um
+ * ter sido marcado como concluído (finalizar já diz que o trabalho acabou). Sem isso, um
+ * projeto finalizado sem marcar os problemas ficava com cobrança zero e não ia para Contas
+ * a receber, embora o aviso de finalizado saísse.
  */
-export function orderBilling(approvals: BillableApproval[], estimatedMin: number | null, extraValue = 0, deductible = 0) {
+export function orderBilling(approvals: BillableApproval[], estimatedMin: number | null, extraValue = 0, deductible = 0, finished = false) {
   const done = approvals
-    .filter((a) => a.status !== "REJECTED" && a.part?.status === "DONE")
+    .filter((a) => a.status !== "REJECTED" && (finished || a.part?.status === "DONE"))
     .reduce((sum, a) => sum + (a.estimatedValue ?? 0), 0);
   const gross = roundMoney((done || estimatedMin || 0) + (extraValue || 0));
   const discount = roundMoney(Math.min(gross, Math.max(0, deductible || 0)));

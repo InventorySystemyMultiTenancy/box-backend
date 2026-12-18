@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { prisma, AppTx } from "@/lib/prisma";
 import { HttpError } from "@/lib/http-error";
-import { dueDateFromInput, LEGACY_ORDER_INCOME_CATEGORIES, isDuplicatedOrderIncome, orderBilling, splitInstallments } from "@/services/finance-rules";
+import { dueDateFromInput, LEGACY_ORDER_INCOME_CATEGORIES, isDuplicatedOrderIncome, isFinishedOrderStatus, orderBilling, splitInstallments } from "@/services/finance-rules";
 
 export const ORDER_RECEIVABLE_CATEGORY = "SERVIÇO";
 
@@ -57,6 +57,7 @@ export interface OrderPaymentInput {
 export interface BillableOrder {
   id: string;
   code: string;
+  status?: string;
   estimatedMin: number | null;
   hasInsurance?: boolean;
   deductibleAmount?: number | null;
@@ -79,7 +80,13 @@ export const BILLABLE_ORDER_INCLUDE = {
  * receita só entra no Resumo/Fluxo de caixa/DRE quando cada parcela é de fato recebida, e
  * nunca duas vezes para a mesma OS.
  */
-export async function createOrderReceivables(tx: AppTx, order: BillableOrder, extraValue: number, payment: OrderPaymentInput) {
+export async function createOrderReceivables(
+  tx: AppTx,
+  order: BillableOrder,
+  extraValue: number,
+  payment: OrderPaymentInput,
+  options: { allowZero?: boolean } = {}
+) {
   if (await orderAlreadyBilled(tx, order.id)) {
     throw new HttpError(409, "Esta OS já tem cobrança gerada — confira em Financeiro > Contas a receber.");
   }
@@ -90,8 +97,25 @@ export async function createOrderReceivables(tx: AppTx, order: BillableOrder, ex
   });
   // Projeto com seguro: a franquia sai do total — o cliente paga bruto - franquia.
   const deductible = order.hasInsurance ? (order.deductibleAmount ?? 0) : 0;
-  const { gross, deductible: discount, total } = orderBilling(approvals, order.estimatedMin, extraValue, deductible);
-  if (total <= 0) return [];
+  const { gross, deductible: discount, total } = orderBilling(approvals, order.estimatedMin, extraValue, deductible, isFinishedOrderStatus(order.status));
+  if (total <= 0) {
+    if (!options.allowZero) return [];
+    // Finalizado sem nenhum valor lançado: ainda assim vai para Contas a receber (R$ 0,00),
+    // para o financeiro ver o projeto e acertar o valor lá.
+    return [
+      await tx.accountReceivable.create({
+        data: {
+          description: orderReceivableDescription(order.vehicle),
+          category: ORDER_RECEIVABLE_CATEGORY,
+          serviceOrderId: order.id,
+          clientId: order.vehicle.owner.client?.id,
+          amount: 0,
+          dueDate: null,
+          notes: "Projeto finalizado sem valor lançado — edite o valor desta conta.",
+        },
+      }),
+    ];
+  }
 
   const installments = splitInstallments(total, payment.installments ?? 1, payment.firstDueDate ? dueDateFromInput(payment.firstDueDate) : new Date());
   // À vista sem prazo escolhido: fica sem prazo (aparece vencida até alguém pôr a data na
@@ -145,7 +169,13 @@ export async function resyncOrderReceivables(tx: AppTx, serviceOrderId: string) 
     select: { status: true, estimatedValue: true, part: { select: { status: true } } },
   });
   const deductible = order.hasInsurance ? (order.deductibleAmount ?? 0) : 0;
-  const { gross, deductible: discount, total } = orderBilling(approvals, order.estimatedMin, order.deliveryExtraValue ?? 0, deductible);
+  const { gross, deductible: discount, total } = orderBilling(
+    approvals,
+    order.estimatedMin,
+    order.deliveryExtraValue ?? 0,
+    deductible,
+    isFinishedOrderStatus(order.status)
+  );
   if (total <= 0) return false;
 
   const amounts = splitInstallments(total, existing.length, new Date());
@@ -169,7 +199,7 @@ export async function resyncOrderReceivables(tx: AppTx, serviceOrderId: string) 
 export async function billFinishedOrder(tx: AppTx, serviceOrderId: string) {
   if (await orderAlreadyBilled(tx, serviceOrderId)) return [];
   const order = await tx.serviceOrder.findUniqueOrThrow({ where: { id: serviceOrderId }, include: BILLABLE_ORDER_INCLUDE });
-  return createOrderReceivables(tx, order, 0, {});
+  return createOrderReceivables(tx, order, 0, {}, { allowZero: true });
 }
 
 /**

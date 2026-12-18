@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueDateFromInput, isDuplicatedOrderIncome, orderBillingTotal, parseSettlementDate, roundMoney, SettlementDateError, splitInstallments, summarizeSettlementGroups } from "@/services/finance-rules";
+import { dueDateFromInput, isDuplicatedOrderIncome, orderBilling, orderBillingTotal, parseSettlementDate, roundMoney, SettlementDateError, splitInstallments, summarizeSettlementGroups } from "@/services/finance-rules";
 
 describe("summarizeSettlementGroups", () => {
   it("em aberto = pendentes + vencidas; vencidas à parte; quitado usa o valor efetivamente pago", () => {
@@ -121,6 +121,17 @@ describe("orderBillingTotal", () => {
 
   it("soma o valor extra da entrega", () => {
     expect(orderBillingTotal([done], null, 49.9)).toBe(249.9);
+  });
+
+  it("projeto finalizado conta todo problema não reprovado, mesmo sem marcar como concluído", () => {
+    const approvals = [
+      { status: "PENDING", estimatedValue: 1500, part: { status: "IN_PROGRESS" } },
+      { status: "APPROVED", estimatedValue: 200, part: null },
+      { status: "REJECTED", estimatedValue: 999, part: { status: "CRITICAL" } },
+    ];
+    expect(orderBilling(approvals, null, 0, 0).total).toBe(0);
+    expect(orderBilling(approvals, null, 0, 0, true).total).toBe(1700);
+    expect(orderBilling(approvals, null, 0, 300, true)).toEqual({ gross: 1700, deductible: 300, total: 1400 });
   });
 });
 
